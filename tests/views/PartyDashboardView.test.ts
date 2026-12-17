@@ -644,6 +644,33 @@ describe("PartyDashboardView playback", () => {
     expect(view.find(".empty-state").exists()).toBe(true);
   });
 
+  it("clears karaoke lyrics when external playback ends with an empty queue", async () => {
+    const item = queueItem({
+      media_item: track({ metadata: { lyrics: "Previous song" } }),
+    });
+    store.curQueueItem = item;
+    store.activePlayerQueue = playerQueue({
+      current_item: item,
+      state: PlaybackState.PLAYING,
+    });
+    store.activePlayer!.active_source = item.queue_id;
+    store.activePlayer!.current_media!.queue_item_id = item.queue_item_id;
+    fetchConfig.mockResolvedValueOnce({ karaoke_mode: true });
+    const view = await mountView();
+    const lyrics = () => view.getComponent({ name: "LyricsViewer" });
+    expect(lyrics().props("lyrics")).toBe("Previous song");
+
+    store.activePlayer!.active_source = "spotify://connect";
+    await flushPromises();
+    expect(view.find(".karaoke-lyrics").exists()).toBe(false);
+
+    store.curQueueItem = undefined;
+    store.activePlayerQueue = undefined;
+    store.activePlayer!.playback_state = PlaybackState.IDLE;
+    await flushPromises();
+    expect(lyrics().props("lyrics")).toBeNull();
+  });
+
   it.each([PlaybackState.IDLE, PlaybackState.PLAYING])(
     "ignores a stale %s queue until the player returns to it",
     async (state) => {
