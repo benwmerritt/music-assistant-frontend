@@ -586,6 +586,7 @@ const currentLyrics = ref<{ plain: string | null; synced: string | null }>({
 
 const fetchLyrics = async () => {
   currentLyrics.value = { plain: null, synced: null };
+  if (externalMedia.value) return;
 
   const mediaItem = store.curQueueItem?.media_item;
   if (!mediaItem || mediaItem.media_type !== MediaType.TRACK) return;
@@ -984,8 +985,8 @@ watch(
   () =>
     externalMedia.value ? undefined : store.curQueueItem?.media_item?.item_id,
   async () => {
-    if (externalMedia.value) return;
     await fetchLyrics();
+    if (externalMedia.value) return;
     // Pre-fetch next track lyrics so they're cached when it starts playing
     const nextItem = store.activePlayerQueue?.next_item;
     if (nextItem?.media_item?.media_type === MediaType.TRACK) {
