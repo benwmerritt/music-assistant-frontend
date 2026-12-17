@@ -527,6 +527,15 @@ describe("PartyDashboardView playback", () => {
     await flushPromises();
     expect(view.get(".track-name").text()).toBe("Next song");
 
+    store.activePlayer!.playback_state = PlaybackState.PAUSED;
+    await flushPromises();
+    expect(view.get(".track-name").text()).toBe("Next song");
+    expect(view.find(".now-playing-overlay").exists()).toBe(false);
+
+    store.activePlayer!.playback_state = PlaybackState.PLAYING;
+    await flushPromises();
+    expect(view.find(".now-playing-overlay").exists()).toBe(true);
+
     store.activePlayer!.playback_state = PlaybackState.IDLE;
     await flushPromises();
     expect(view.find(".track-card").exists()).toBe(false);

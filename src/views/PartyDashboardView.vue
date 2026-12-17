@@ -244,7 +244,9 @@
             v-if="externalMedia"
             :player-media="externalMedia"
             position="current"
-            is-playing
+            :is-playing="
+              store.activePlayer?.playback_state === PlaybackState.PLAYING
+            "
             :force-white-text="useLightChrome"
           />
           <div
@@ -545,7 +547,11 @@ const {
 const externalMedia = computed(() => {
   const player = store.activePlayer;
   const media = player?.current_media;
-  if (player?.playback_state !== PlaybackState.PLAYING || !media?.title) {
+  if (
+    !media?.title ||
+    (player?.playback_state !== PlaybackState.PLAYING &&
+      player?.playback_state !== PlaybackState.PAUSED)
+  ) {
     return undefined;
   }
 
@@ -553,7 +559,7 @@ const externalMedia = computed(() => {
   if (
     !player.active_source_audio &&
     queue?.active &&
-    queue.state === PlaybackState.PLAYING &&
+    queue.state === player.playback_state &&
     queue.current_item &&
     (!player.active_source || player.active_source === queue.queue_id) &&
     (!media.queue_item_id ||
