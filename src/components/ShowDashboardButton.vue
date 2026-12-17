@@ -4,8 +4,8 @@
       <Button
         :variant="variant"
         :size="buttonSize"
-        :data-active="activeSession ? true : undefined"
-        :class="activeSession ? activePillClass : ''"
+        :data-active="activeSessions.length ? true : undefined"
+        :class="activeSessions.length ? activePillClass : ''"
         :aria-label="$t('tooltip.show_dashboard')"
         :title="$t('tooltip.show_dashboard')"
         @click="refreshDashboards"
@@ -16,7 +16,10 @@
         />
       </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" :class="contentClass">
+    <DropdownMenuContent
+      align="end"
+      :class="['max-w-[calc(100vw-2rem)]', contentClass]"
+    >
       <template v-if="canShowHere">
         <DropdownMenuItem
           data-testid="cast-dashboard-this-device"
@@ -57,15 +60,19 @@
           </div>
           <Check v-if="isActiveDevice(device)" class="ml-auto size-4" />
         </DropdownMenuItem>
-        <template v-if="activeSession">
+        <template v-if="activeSessions.length">
           <DropdownMenuSeparator />
           <DropdownMenuItem
+            v-for="session in activeSessions"
+            :key="session.dashboard_id"
             variant="destructive"
             data-testid="cast-dashboard-disconnect"
-            @click="disconnect"
+            @click="disconnect(session)"
           >
             <Unplug />
-            <span>{{ $t("dashboard.disconnect", [activeSession.name]) }}</span>
+            <span class="min-w-0 break-words">{{
+              $t("dashboard.disconnect", [session.name])
+            }}</span>
           </DropdownMenuItem>
         </template>
         <DropdownMenuSeparator />
@@ -185,9 +192,8 @@ const sortedDashboards = computed(() =>
   [...dashboards.value].sort(compareDashboards),
 );
 
-// Session (if any) showing this dashboard; now_playing also requires a matching player_id.
-const activeSession = computed(() =>
-  sessions.value.find(
+const activeSessions = computed(() =>
+  sessions.value.filter(
     (session) =>
       session.dashboard === props.dashboard &&
       (props.dashboard !== "now_playing" ||
@@ -205,10 +211,10 @@ onMounted(async () => {
 
   apiReady.value = true;
   if (!canShowDashboards.value) return;
-  fetchSessions();
   loadDashboards();
   unsubscribers.push(
     api.subscribe(EventType.DASHBOARD_SESSIONS_UPDATED, (evt: EventMessage) => {
+      sessionRevision++;
       sessions.value = evt.data as DashboardSession[];
     }),
     // Keep the list live - clients connect/disconnect, and it also drives this button's visibility.
@@ -221,10 +227,13 @@ onBeforeUnmount(() => {
   unsubscribers.forEach((unsubscribe) => unsubscribe());
 });
 
+let sessionRevision = 0;
 async function fetchSessions() {
+  const revision = ++sessionRevision;
   try {
-    sessions.value =
+    const result =
       await api.sendCommand<DashboardSession[]>("dashboard/sessions");
+    if (revision === sessionRevision) sessions.value = result;
   } catch (error) {
     console.error("Failed to load dashboard sessions:", error);
   }
@@ -267,18 +276,6 @@ async function selectDevice(device: DashboardDevice) {
   open.value = false;
   if (isActiveDevice(device)) return;
 
-  const previousSession = activeSession.value;
-  if (previousSession) {
-    try {
-      await api.sendCommand("dashboard/hide", {
-        dashboard_id: previousSession.dashboard_id,
-      });
-    } catch (error) {
-      // Still try the new device even if stopping the old one failed.
-      console.error("Failed to stop previous cast dashboard:", error);
-    }
-  }
-
   try {
     await api.sendCommand("dashboard/show", {
       dashboard_id: device.dashboard_id,
@@ -292,17 +289,17 @@ async function selectDevice(device: DashboardDevice) {
   }
 }
 
-async function disconnect() {
+async function disconnect(session: DashboardSession) {
   open.value = false;
-  const session = activeSession.value;
-  if (!session) return;
 
   // Optimistically clear locally; dashboard_sessions_updated confirms it.
+  sessionRevision++;
   sessions.value = sessions.value.filter((s) => s !== session);
   try {
     await api.sendCommand("dashboard/hide", {
       dashboard_id: session.dashboard_id,
     });
+    toast.success($t("dashboard.stopped", [session.name]));
   } catch (error) {
     console.error("Failed to stop cast dashboard:", error);
     await fetchSessions(); // roll back the optimistic removal
@@ -333,8 +330,9 @@ function compareDashboards(left: DashboardDevice, right: DashboardDevice) {
 }
 
 function isActiveDevice(device: DashboardDevice): boolean {
-  const session = activeSession.value;
-  return !!session && session.dashboard_id === device.dashboard_id;
+  return activeSessions.value.some(
+    (session) => session.dashboard_id === device.dashboard_id,
+  );
 }
 
 const copyDashboardUrlToClipboard = async function () {

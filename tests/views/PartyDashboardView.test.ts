@@ -4,6 +4,7 @@ import {
   EventType,
   ImageType,
   PlaybackState,
+  type Player,
   type PlayerQueue,
   type QueueItem,
   type Scope,
@@ -12,7 +13,12 @@ import { store as storeModule } from "@/plugins/store";
 import PartyDashboardView from "@/views/PartyDashboardView.vue";
 import { type VueWrapper, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { player } from "../fixtures/player";
+import { playerMedia } from "../fixtures/playerMedia";
+import { playerQueue } from "../fixtures/playerQueue";
+import { queueItem } from "../fixtures/queueItem";
 import { BUILTIN_ROLE_SCOPES, scopeChecker } from "../fixtures/scopes";
+import { track } from "../fixtures/track";
 
 // Reactive, so the view's own chrome follows the flag the way it does in the app.
 vi.mock("@/plugins/store", async () => {
@@ -83,10 +89,11 @@ vi.mock("@vueuse/core", async (importOriginal) => ({
   useColorMode: () => ({ value: "light" }),
 }));
 
+const fetchConfig = vi.hoisted(() => vi.fn().mockResolvedValue(null));
 vi.mock("@/composables/usePartyConfig", () => ({
   usePartyConfig: () => ({
     config: { value: null },
-    fetchConfig: vi.fn().mockResolvedValue(null),
+    fetchConfig,
   }),
 }));
 
@@ -111,6 +118,7 @@ vi.mock("@/composables/lyrics/useLyricsElapsedTime", () => ({
 
 // the real store computes these; on the mock they are plain writable state
 const store = storeModule as typeof storeModule & {
+  activePlayer?: Player;
   activePlayerQueue?: PlayerQueue;
   curQueueItem?: QueueItem;
 };
@@ -143,7 +151,8 @@ function mountViewRaw() {
         Button: ButtonStub,
         LyricsViewer: true,
         PartyQR: true,
-        PartyTrackCard: true,
+        MediaItemThumb: true,
+        MarqueeText: { template: "<span><slot /></span>" },
         ShowDashboardButton: true,
         VisualizerCanvas: true,
       },
@@ -577,4 +586,124 @@ describe("PartyDashboardView party settings", () => {
     expect(guestAccessDialogOpen(view)).toBe(false);
     expect(view.find(PARTY_SETTINGS).exists()).toBe(false);
   });
+});
+
+describe("PartyDashboardView playback", () => {
+  beforeEach(() => {
+    store.activePlayer = player({
+      player_id: "queue-1",
+      playback_state: PlaybackState.PLAYING,
+      active_source: "spotify://connect",
+      current_media: playerMedia({
+        uri: "spotify:track:1",
+        title: "Live song",
+        artist: "Live artist",
+        album: "Live album",
+        image_url: "/cover.jpg",
+      }),
+    });
+    vi.mocked(api.getTrackLyrics).mockClear();
+  });
+
+  afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
+    store.activePlayer = undefined;
+    store.activePlayerQueue = undefined;
+    store.curQueueItem = undefined;
+    vi.mocked(api.getPlayerQueueItems).mockResolvedValue([]);
+  });
+
+  it("shows live player metadata without a queue and clears it on stop", async () => {
+    const view = await mountView();
+    expect(view.get(".track-name").text()).toBe("Live song");
+    expect(view.get(".track-artist").text()).toBe("Live artist • Live album");
+    expect(view.get(".track-artwork img").attributes("src")).toBe("/cover.jpg");
+    expect(view.get(".background-image").attributes("style")).toContain(
+      "/cover.jpg",
+    );
+    expect(view.find(".now-playing-overlay").exists()).toBe(true);
+    expect(view.find(".empty-state").exists()).toBe(false);
+
+    store.activePlayer!.current_media!.title = "Next song";
+    await flushPromises();
+    expect(view.get(".track-name").text()).toBe("Next song");
+
+    store.activePlayer!.playback_state = PlaybackState.PAUSED;
+    await flushPromises();
+    expect(view.get(".track-name").text()).toBe("Next song");
+    expect(view.find(".now-playing-overlay").exists()).toBe(false);
+
+    store.activePlayer!.playback_state = PlaybackState.PLAYING;
+    await flushPromises();
+    expect(view.find(".now-playing-overlay").exists()).toBe(true);
+
+    store.activePlayer!.playback_state = PlaybackState.IDLE;
+    await flushPromises();
+    expect(view.find(".track-card").exists()).toBe(false);
+    expect(view.find(".empty-state").exists()).toBe(true);
+  });
+
+  it("clears karaoke lyrics when external playback ends with an empty queue", async () => {
+    const item = queueItem({
+      media_item: track({ metadata: { lyrics: "Previous song" } }),
+    });
+    store.curQueueItem = item;
+    store.activePlayerQueue = playerQueue({
+      current_item: item,
+      state: PlaybackState.PLAYING,
+    });
+    store.activePlayer!.active_source = item.queue_id;
+    store.activePlayer!.current_media!.queue_item_id = item.queue_item_id;
+    fetchConfig.mockResolvedValueOnce({ karaoke_mode: true });
+    const view = await mountView();
+    const lyrics = () => view.getComponent({ name: "LyricsViewer" });
+    expect(lyrics().props("lyrics")).toBe("Previous song");
+
+    store.activePlayer!.active_source = "spotify://connect";
+    await flushPromises();
+    expect(view.find(".karaoke-lyrics").exists()).toBe(false);
+
+    store.curQueueItem = undefined;
+    store.activePlayerQueue = undefined;
+    store.activePlayer!.playback_state = PlaybackState.IDLE;
+    await flushPromises();
+    expect(lyrics().props("lyrics")).toBeNull();
+  });
+
+  it.each([PlaybackState.IDLE, PlaybackState.PLAYING])(
+    "ignores a stale %s queue until the player returns to it",
+    async (state) => {
+      const item = queueItem({
+        media_item: track({ name: "Guest song" }),
+        extra_attributes: { party_guest: true },
+      });
+      if (state === PlaybackState.IDLE)
+        store.activePlayer!.active_source = item.queue_id;
+      store.curQueueItem = item;
+      store.activePlayerQueue = playerQueue({
+        state,
+        current_item: item,
+        current_index: 0,
+      });
+      vi.mocked(api.getPlayerQueueItems).mockResolvedValue([item]);
+      fetchConfig.mockResolvedValueOnce({ karaoke_mode: true });
+      const view = await mountView();
+
+      expect(view.get(".track-name").text()).toBe("Live song");
+      expect(view.find(".guest-badge").exists()).toBe(false);
+      expect(view.find(".karaoke-lyrics").exists()).toBe(false);
+      expect(api.getTrackLyrics).not.toHaveBeenCalled();
+
+      store.activePlayer!.active_source = item.queue_id;
+      store.activePlayer!.current_media!.queue_item_id = item.queue_item_id;
+      store.activePlayerQueue.state = PlaybackState.PLAYING;
+      await flushPromises();
+
+      expect(view.get(".track-name").text()).toBe("Guest song");
+      expect(view.find(".guest-badge").exists()).toBe(true);
+      expect(view.find(".karaoke-lyrics").exists()).toBe(true);
+      expect(api.getTrackLyrics).toHaveBeenCalledWith(item.media_item);
+    },
+  );
 });

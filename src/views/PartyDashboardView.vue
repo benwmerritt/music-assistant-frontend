@@ -248,11 +248,18 @@
         <!-- Track Stack or Empty State -->
         <div
           class="track-stack"
+          :class="{ 'max-md:my-auto': externalMedia && !qrAvailable }"
           :style="swapped && !displayLyrics ? { order: -1 } : undefined"
         >
-          <!-- Empty State -->
+          <PartyTrackCard
+            v-if="externalMedia"
+            :player-media="externalMedia"
+            position="current"
+            :is-playing="isPlaying"
+            :force-white-text="useLightChrome"
+          />
           <div
-            v-if="!store.curQueueItem && !visibleItems.length"
+            v-else-if="!store.curQueueItem && !visibleItems.length"
             class="empty-state"
           >
             <Music :size="120" class="empty-icon" />
@@ -353,6 +360,7 @@ import { usePartyConfig } from "@/composables/usePartyConfig";
 import { useVisualizer } from "@/composables/visualizer/useVisualizer";
 import {
   ImageColorPalette,
+  getMediaImageUrl,
   getMediaItemImage,
   getMediaItemImageUrl,
   paletteFromServer,
@@ -410,7 +418,10 @@ const refreshPartyPlayer = async () => {
 
 const qrAvailable = ref(true); // Optimistic default; PartyQR emits false if guest access disabled
 const displayLyrics = computed(() => karaokeMode.value); // Lyrics shown whenever karaoke mode is on
-const karaokeMode = ref(false); // Whether karaoke mode layout is active
+const karaokeConfigured = ref(false);
+const karaokeMode = computed(
+  () => karaokeConfigured.value && !externalMedia.value,
+);
 const highlightAhead = ref(true); // Whether lyric highlight finishes at LRC time
 const antiBurnIn = ref(false); // Swap QR/track sides periodically
 const swapped = ref(false); // Current swap state for anti burn-in
@@ -555,10 +566,36 @@ const {
   toggleVisualizer,
 } = useVisualizer(() => store.activePlayer?.player_id);
 
-// The track cards show the queue's position, so their play state comes from
-// the queue too.
-const isPlaying = computed(
-  () => store.activePlayerQueue?.state === PlaybackState.PLAYING,
+const externalMedia = computed(() => {
+  const player = store.activePlayer;
+  const media = player?.current_media;
+  if (
+    !media?.title ||
+    (player?.playback_state !== PlaybackState.PLAYING &&
+      player?.playback_state !== PlaybackState.PAUSED)
+  ) {
+    return undefined;
+  }
+
+  const queue = store.activePlayerQueue;
+  if (
+    !player.active_source_audio &&
+    queue?.active &&
+    queue.state === player.playback_state &&
+    queue.current_item &&
+    (!player.active_source || player.active_source === queue.queue_id) &&
+    (!media.queue_item_id ||
+      media.queue_item_id === queue.current_item.queue_item_id)
+  ) {
+    return undefined;
+  }
+  return media;
+});
+
+const isPlaying = computed(() =>
+  externalMedia.value
+    ? store.activePlayer?.playback_state === PlaybackState.PLAYING
+    : store.activePlayerQueue?.state === PlaybackState.PLAYING,
 );
 
 // Queue items state
@@ -573,6 +610,7 @@ const currentLyrics = ref<{ plain: string | null; synced: string | null }>({
 
 const fetchLyrics = async () => {
   currentLyrics.value = { plain: null, synced: null };
+  if (externalMedia.value) return;
 
   const mediaItem = store.curQueueItem?.media_item;
   if (!mediaItem || mediaItem.media_type !== MediaType.TRACK) return;
@@ -588,6 +626,11 @@ const fetchLyrics = async () => {
 
   try {
     const [lyrics, lrcLyrics] = await api.getTrackLyrics(track);
+    if (
+      store.curQueueItem?.media_item?.item_id !== track.item_id ||
+      externalMedia.value
+    )
+      return;
     currentLyrics.value = { plain: lyrics, synced: lrcLyrics };
     if (lyrics || lrcLyrics) {
       track.metadata = {
@@ -726,6 +769,8 @@ const fetchQueueItems = async (force = false) => {
 // the track cards, so a radio stream blurs its live artwork rather than the
 // station logo sitting on the queue item.
 const albumArtUrl = computed(() => {
+  if (externalMedia.value)
+    return getMediaImageUrl(externalMedia.value.image_url);
   const img = getMediaItemImage(store.curQueueItem);
   return img ? getMediaItemImageUrl(img) || "" : "";
 });
@@ -863,7 +908,7 @@ onMounted(async () => {
 
   if (config) {
     if (config.karaoke_mode !== undefined) {
-      karaokeMode.value = config.karaoke_mode;
+      karaokeConfigured.value = config.karaoke_mode;
     }
     if (config.highlight_ahead !== undefined) {
       highlightAhead.value = config.highlight_ahead;
@@ -939,13 +984,13 @@ onBeforeUnmount(() => {
 // React to party config changes (e.g., admin toggles player controls)
 watch(partyConfig, (newConfig) => {
   if (newConfig) {
-    karaokeMode.value = newConfig.karaoke_mode ?? false;
+    karaokeConfigured.value = newConfig.karaoke_mode ?? false;
     highlightAhead.value = newConfig.highlight_ahead ?? true;
     requestBadgeColor.value = newConfig.request_badge_color ?? "#2196F3";
     boostBadgeColor.value = newConfig.boost_badge_color ?? "#FF5722";
     antiBurnIn.value = newConfig.anti_burn_in ?? false;
   } else {
-    karaokeMode.value = false;
+    karaokeConfigured.value = false;
     highlightAhead.value = true;
     requestBadgeColor.value = "#2196F3";
     boostBadgeColor.value = "#FF5722";
@@ -963,9 +1008,11 @@ watch(
 
 // Fetch lyrics when track changes, and pre-fetch next track lyrics
 watch(
-  () => store.curQueueItem?.media_item?.item_id,
+  () =>
+    externalMedia.value ? undefined : store.curQueueItem?.media_item?.item_id,
   async () => {
     await fetchLyrics();
+    if (externalMedia.value) return;
     // Pre-fetch next track lyrics so they're cached when it starts playing
     const nextItem = store.activePlayerQueue?.next_item;
     if (nextItem?.media_item?.media_type === MediaType.TRACK) {
