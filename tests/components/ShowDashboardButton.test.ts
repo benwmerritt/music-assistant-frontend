@@ -745,7 +745,7 @@ describe("ShowDashboardButton", () => {
     ).toHaveLength(2);
   });
 
-  it("selecting a different device hides the current session before showing the new one", async () => {
+  it("starts another cast without hiding the first, then disconnects only the selected device", async () => {
     mockCommands({
       "dashboard/sessions": () => [
         {
@@ -768,28 +768,88 @@ describe("ShowDashboardButton", () => {
       ],
     });
 
+    const subscriptions = captureSubscriptions();
     const wrapper = mountButton();
-    await flushAsync();
-    await wrapper.get("button").trigger("click");
     await flushAsync();
 
     const devices = wrapper.findAll('[data-testid="cast-dashboard-device"]');
-    await devices[0]!.trigger("click"); // Bedroom TV, currently inactive
+    await devices[0]!.trigger("click");
     await flushAsync();
 
-    const commandNames = apiMock.sendCommand.mock.calls.map((call) => call[0]);
-    const hideIndex = commandNames.lastIndexOf("dashboard/hide");
-    const showIndex = commandNames.lastIndexOf("dashboard/show");
-    expect(hideIndex).toBeGreaterThanOrEqual(0);
-    expect(showIndex).toBeGreaterThan(hideIndex);
-    expect(apiMock.sendCommand).toHaveBeenCalledWith("dashboard/hide", {
-      dashboard_id: "device-1",
-    });
+    expect(apiMock.sendCommand).not.toHaveBeenCalledWith(
+      "dashboard/hide",
+      expect.anything(),
+    );
     expect(apiMock.sendCommand).toHaveBeenCalledWith("dashboard/show", {
       dashboard_id: "device-2",
       dashboard: "party",
       player_id: null,
     });
+
+    subscriptions.emit(EventType.DASHBOARD_SESSIONS_UPDATED, [
+      { dashboard_id: "device-1", dashboard: "party", name: "Living Room TV" },
+      { dashboard_id: "device-2", dashboard: "party", name: "Bedroom TV" },
+    ]);
+    await flushAsync();
+
+    expect(wrapper.findAllComponents(Check)).toHaveLength(2);
+    const stops = wrapper.findAll('[data-testid="cast-dashboard-disconnect"]');
+    expect(stops.map((item) => item.text())).toEqual([
+      "dashboard.disconnect:Living Room TV",
+      "dashboard.disconnect:Bedroom TV",
+    ]);
+
+    apiMock.sendCommand.mockClear();
+    await stops[1]!.trigger("click");
+    await flushAsync();
+
+    expect(apiMock.sendCommand.mock.calls).toEqual([
+      ["dashboard/hide", { dashboard_id: "device-2" }],
+    ]);
+    expect(toastMock.success).toHaveBeenCalledWith(
+      "dashboard.stopped:Bedroom TV",
+    );
+    expect(devices[0]!.findComponent(Check).exists()).toBe(false);
+    expect(devices[1]!.findComponent(Check).exists()).toBe(true);
+    expect(wrapper.get("button").classes()).toContain("bg-primary");
+    expect(
+      wrapper.findAll('[data-testid="cast-dashboard-disconnect"]'),
+    ).toHaveLength(1);
+  });
+
+  it("keeps a newer session event when a refresh finishes late and scopes stops to this player", async () => {
+    const refresh = deferred<unknown[]>();
+    mockCommands({ "dashboard/sessions": () => refresh.promise });
+    const subscriptions = captureSubscriptions();
+    const wrapper = mountButton({
+      dashboard: "now_playing",
+      playerId: "player-1",
+    });
+    await flushAsync();
+
+    subscriptions.emit(EventType.DASHBOARD_SESSIONS_UPDATED, [
+      {
+        dashboard_id: "device-1",
+        dashboard: "now_playing",
+        player_id: "player-1",
+        name: "Living Room TV",
+      },
+      {
+        dashboard_id: "device-2",
+        dashboard: "now_playing",
+        player_id: "player-2",
+        name: "Bedroom TV",
+      },
+      { dashboard_id: "device-3", dashboard: "party", name: "Kitchen TV" },
+    ]);
+    refresh.resolve([]);
+    await flushAsync();
+
+    const stops = wrapper.findAll('[data-testid="cast-dashboard-disconnect"]');
+    expect(stops.map((item) => item.text())).toEqual([
+      "dashboard.disconnect:Living Room TV",
+    ]);
+    expect(wrapper.findAllComponents(Check)).toHaveLength(1);
   });
 
   it("clicking the already-active device is a no-op", async () => {

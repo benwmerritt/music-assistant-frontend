@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="queueItem"
+    v-if="queueItem || playerMedia"
     :class="[
       'track-card',
       `position-${position}`,
@@ -9,7 +9,13 @@
     :style="isGuestRequest ? guestRequestStyle : {}"
   >
     <div :class="['track-artwork', sizeClass]">
-      <MediaItemThumb :item="queueItem" />
+      <img
+        v-if="playerImageUrl"
+        :src="playerImageUrl"
+        class="size-full object-contain"
+        alt=""
+      />
+      <MediaItemThumb v-else :item="queueItem" />
       <div
         v-if="position === 'current' && isPlaying"
         class="now-playing-overlay"
@@ -77,8 +83,9 @@ import MediaItemThumb from "@/components/MediaItemThumb.vue";
 import NowPlayingBadge from "@/components/NowPlayingBadge.vue";
 import { usePartyConfig } from "@/composables/usePartyConfig";
 import { resolveActiveElapsedTime } from "@/helpers/activeElapsedTime";
+import { getMediaImageUrl } from "@/helpers/utils";
 import { cn } from "@/lib/utils";
-import type { QueueItem } from "@/plugins/api/interfaces";
+import type { PlayerMedia, QueueItem } from "@/plugins/api/interfaces";
 import { $t } from "@/plugins/i18n";
 import { Rocket, SkipForward, UserRound } from "@lucide/vue";
 import Color from "color";
@@ -88,6 +95,7 @@ const { config: partyConfig } = usePartyConfig();
 
 export interface Props {
   queueItem?: QueueItem;
+  playerMedia?: PlayerMedia;
   position: "previous-2" | "previous-1" | "current" | "next-1" | "next-2";
   isPlaying?: boolean;
   requestBadgeColor?: string;
@@ -97,6 +105,7 @@ export interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   queueItem: undefined,
+  playerMedia: undefined,
   isPlaying: false,
   requestBadgeColor: "#2196F3", // Default: Blue
   boostBadgeColor: "#FF5722", // Default: Orange
@@ -213,8 +222,12 @@ const skipVotesText = computed(() =>
   $t("providers.party.skip_votes", [skipVotes.value, skipVotesRequired.value]),
 );
 
-// Computed track name - prefer media_item.name for proper track title
+const playerImageUrl = computed(() =>
+  getMediaImageUrl(props.playerMedia?.image_url),
+);
+
 const trackName = computed(() => {
+  if (props.playerMedia) return props.playerMedia.title;
   if (!props.queueItem) return "";
   // For radio streams, stream_metadata.title contains the current track
   const streamTitle = props.queueItem.streamdetails?.stream_metadata?.title;
@@ -229,6 +242,11 @@ const trackName = computed(() => {
 
 // Computed subtitle - shows "Artist - Album" or just artist for streams
 const artistName = computed(() => {
+  if (props.playerMedia) {
+    return [props.playerMedia.artist, props.playerMedia.album]
+      .filter(Boolean)
+      .join(" • ");
+  }
   if (!props.queueItem) return "";
 
   // For radio streams, just show the artist
