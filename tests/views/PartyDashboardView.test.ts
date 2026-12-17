@@ -84,17 +84,20 @@ vi.mock("@/composables/usePartyConfig", () => ({
   }),
 }));
 
-vi.mock("@/composables/visualizer/useVisualizer", () => ({
-  useVisualizer: () => ({
-    visualizerEnabledPref: { value: false },
-    visualizerPresetPref: { value: "" },
-    visualizerBlurPref: { value: 0 },
-    visualizerOpacityPref: { value: 1 },
-    visualizerAvailable: { value: false },
-    visualizerActive: { value: false },
-    toggleVisualizer: vi.fn(),
-  }),
-}));
+vi.mock("@/composables/visualizer/useVisualizer", async () => {
+  const { ref } = await vi.importActual<typeof import("vue")>("vue");
+  return {
+    useVisualizer: () => ({
+      visualizerEnabledPref: ref(false),
+      visualizerPresetPref: ref(""),
+      visualizerBlurPref: ref(0),
+      visualizerOpacityPref: ref(1),
+      visualizerAvailable: ref(false),
+      visualizerActive: ref(false),
+      toggleVisualizer: vi.fn(),
+    }),
+  };
+});
 
 vi.mock("@/composables/lyrics/useLyricsElapsedTime", () => ({
   useLyricsElapsedTime: () => ({ elapsedTime: { value: 0 } }),
@@ -540,6 +543,33 @@ describe("PartyDashboardView playback", () => {
     await flushPromises();
     expect(view.find(".track-card").exists()).toBe(false);
     expect(view.find(".empty-state").exists()).toBe(true);
+  });
+
+  it("clears karaoke lyrics when external playback ends with an empty queue", async () => {
+    const item = queueItem({
+      media_item: track({ metadata: { lyrics: "Previous song" } }),
+    });
+    store.curQueueItem = item;
+    store.activePlayerQueue = playerQueue({
+      current_item: item,
+      state: PlaybackState.PLAYING,
+    });
+    store.activePlayer!.active_source = item.queue_id;
+    store.activePlayer!.current_media!.queue_item_id = item.queue_item_id;
+    fetchConfig.mockResolvedValueOnce({ karaoke_mode: true });
+    const view = await mountView();
+    const lyrics = () => view.getComponent({ name: "LyricsViewer" });
+    expect(lyrics().props("lyrics")).toBe("Previous song");
+
+    store.activePlayer!.active_source = "spotify://connect";
+    await flushPromises();
+    expect(view.find(".karaoke-lyrics").exists()).toBe(false);
+
+    store.curQueueItem = undefined;
+    store.activePlayerQueue = undefined;
+    store.activePlayer!.playback_state = PlaybackState.IDLE;
+    await flushPromises();
+    expect(lyrics().props("lyrics")).toBeNull();
   });
 
   it.each([PlaybackState.IDLE, PlaybackState.PLAYING])(
