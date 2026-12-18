@@ -65,7 +65,11 @@ vi.mock("@/plugins/api", () => ({
 
 // Pulled in transitively via @/helpers/utils; mocked so their module-load side effects (AuthManager reading localStorage) don't leak into this test.
 vi.mock("@/plugins/router", () => ({ default: {} }));
-vi.mock("@/plugins/auth", () => ({ authManager: {}, default: {} }));
+const auth = vi.hoisted(() => ({ dashboardViewer: false }));
+vi.mock("@/plugins/auth", () => ({
+  authManager: { isDashboardViewer: () => auth.dashboardViewer },
+  default: {},
+}));
 
 vi.mock("vue-router", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -518,7 +522,8 @@ describe("PartyDashboardView playback", () => {
   it("shows live player metadata without a queue and clears it on stop", async () => {
     const view = await mountView();
     expect(view.get(".track-name").text()).toBe("Live song");
-    expect(view.get(".track-artist").text()).toBe("Live artist • Live album");
+    expect(view.get(".track-artist").text()).toBe("Live artist");
+    expect(view.get(".track-album").text()).toBe("Live album");
     expect(view.get(".track-artwork img").attributes("src")).toBe("/cover.jpg");
     expect(view.get(".background-image").attributes("style")).toContain(
       "/cover.jpg",
@@ -607,4 +612,29 @@ describe("PartyDashboardView playback", () => {
       expect(api.getTrackLyrics).toHaveBeenCalledWith(item.media_item);
     },
   );
+});
+
+describe("PartyDashboardView QR code", () => {
+  afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
+    auth.dashboardViewer = false;
+  });
+
+  it("offers the invite link to a signed-in user", async () => {
+    const view = await mountView();
+
+    expect(view.getComponent({ name: "PartyQR" }).props("shareable")).toBe(
+      true,
+    );
+  });
+
+  it("shows the TV's dashboard viewer the code alone", async () => {
+    auth.dashboardViewer = true;
+    const view = await mountView();
+
+    expect(view.getComponent({ name: "PartyQR" }).props("shareable")).toBe(
+      false,
+    );
+  });
 });

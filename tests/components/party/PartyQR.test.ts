@@ -61,8 +61,11 @@ vi.mock("vue-sonner", () => ({
 
 const JOIN_LINK = "https://example.com/party?join=abc";
 
-const mountPartyQr = () =>
-  mount(PartyQR, { global: { mocks: { $t: (key: string) => key } } });
+const mountPartyQr = (props: { shareable?: boolean } = {}) =>
+  mount(PartyQR, {
+    props,
+    global: { mocks: { $t: (key: string) => key } },
+  });
 const originalShare = Object.getOwnPropertyDescriptor(navigator, "share");
 const originalCanShare = Object.getOwnPropertyDescriptor(navigator, "canShare");
 
@@ -70,13 +73,6 @@ describe("PartyQR", () => {
   let invitationFile: File;
 
   beforeEach(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    );
     setNavigatorProperty("share", mocks.share);
     setNavigatorProperty("canShare", mocks.canShare);
 
@@ -99,7 +95,6 @@ describe("PartyQR", () => {
   afterEach(() => {
     restoreNavigatorProperty("share", originalShare);
     restoreNavigatorProperty("canShare", originalCanShare);
-    vi.unstubAllGlobals();
   });
 
   it("shares a branded invitation when native file sharing is supported", async () => {
@@ -171,6 +166,23 @@ describe("PartyQR", () => {
     await flushPromises();
 
     expect(mocks.copyToClipboard).toHaveBeenCalledWith(JOIN_LINK);
+    wrapper.unmount();
+  });
+
+  it("shows the code without copy or share actions when not shareable", async () => {
+    const wrapper = mountPartyQr({ shareable: false });
+    await flushPromises();
+
+    expect(wrapper.find(".qr-code").exists()).toBe(true);
+    expect(wrapper.find(".qr-link").exists()).toBe(false);
+    expect(
+      wrapper.find('[data-testid="invitation-share-primary"]').exists(),
+    ).toBe(false);
+
+    await wrapper.get(".qr-static").trigger("click");
+    await flushPromises();
+
+    expect(mocks.copyToClipboard).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 

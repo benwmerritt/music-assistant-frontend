@@ -136,7 +136,11 @@
           class="karaoke-qr"
           :style="swapped ? { left: 'auto', right: '2vw' } : undefined"
         >
-          <PartyQR :qr-dark="qrDarkColor" @available="qrAvailable = $event" />
+          <PartyQR
+            :qr-dark="qrDarkColor"
+            :shareable="qrShareable"
+            @available="qrAvailable = $event"
+          />
         </div>
 
         <div
@@ -167,7 +171,7 @@
 
         <div class="karaoke-track-stack">
           <div
-            v-if="!store.curQueueItem && !visibleItems.length"
+            v-if="!store.curQueueItem && !karaokeItems.length"
             class="empty-state empty-state--karaoke"
           >
             <Music :size="60" class="empty-icon" />
@@ -182,7 +186,7 @@
             class="track-list track-list--karaoke"
           >
             <PartyTrackCard
-              v-for="item in visibleItems"
+              v-for="item in karaokeItems"
               :key="item.queue_item_id"
               :queue-item="item"
               :position="getPosition(item)"
@@ -195,91 +199,74 @@
         </div>
       </template>
 
-      <!-- Normal Mode -->
+      <!-- Normal Mode: now playing, then up next with the QR in its corner -->
       <template v-else>
-        <!-- QR Code and Lyrics -->
         <div
-          v-show="qrAvailable || displayLyrics"
-          :class="[
-            'qr-section',
-            {
-              'qr-section--with-lyrics': displayLyrics,
-              'qr-section--lyrics-only': displayLyrics && !qrAvailable,
-            },
-          ]"
+          class="now-playing-column"
+          :style="swapped ? { order: 1 } : undefined"
         >
-          <div
-            v-show="qrAvailable"
-            class="qr-wrapper"
-            :style="swapped && displayLyrics ? { order: 1 } : undefined"
-          >
-            <PartyQR :qr-dark="qrDarkColor" @available="qrAvailable = $event" />
-          </div>
-          <div
-            v-if="displayLyrics"
-            :class="[
-              'lyrics-section',
-              { 'lyrics-section--full': !qrAvailable },
-            ]"
-          >
-            <LyricsViewer
-              :media-item="store.curQueueItem?.media_item"
-              :position="lyricsElapsedTime"
-              :stream-details="store.curQueueItem?.streamdetails"
-              :lyrics="currentLyrics.plain"
-              :lrc-lyrics="currentLyrics.synced"
-              :highlight-ahead="highlightAhead"
-              :text-color="lyricsTextColor"
-            />
-          </div>
-        </div>
-
-        <!-- Track Stack or Empty State -->
-        <div
-          class="track-stack"
-          :class="{ 'max-md:my-auto': externalMedia && !qrAvailable }"
-          :style="swapped && !displayLyrics ? { order: -1 } : undefined"
-        >
-          <PartyTrackCard
-            v-if="externalMedia"
-            :player-media="externalMedia"
-            position="current"
-            :is-playing="
-              store.activePlayer?.playback_state === PlaybackState.PLAYING
-            "
-            :force-white-text="useLightChrome"
-          />
-          <div
-            v-else-if="!store.curQueueItem && !visibleItems.length"
-            class="empty-state"
-          >
-            <Music :size="120" class="empty-icon" />
-            <h2 class="empty-title">
-              {{ $t("providers.party.nothing_playing") }}
-            </h2>
-            <p class="empty-message">
-              {{ $t("providers.party.get_started") }}
-            </p>
-          </div>
-
-          <!-- Track List -->
-          <TransitionGroup
-            v-else
-            name="track-slide"
-            tag="div"
-            class="track-list"
-          >
+          <Transition name="hero-fade" mode="out-in">
             <PartyTrackCard
-              v-for="item in visibleItems"
-              :key="item.queue_item_id"
-              :queue-item="item"
-              :position="getPosition(item)"
+              v-if="externalMedia"
+              key="external"
+              hero
+              :player-media="externalMedia"
+              position="current"
+              :is-playing="
+                store.activePlayer?.playback_state === PlaybackState.PLAYING
+              "
+              :force-white-text="useLightChrome"
+            />
+            <PartyTrackCard
+              v-else-if="store.curQueueItem"
+              :key="store.curQueueItem.queue_item_id"
+              hero
+              :queue-item="store.curQueueItem"
+              position="current"
               :is-playing="isPlaying"
               :request-badge-color="requestBadgeColor"
               :boost-badge-color="boostBadgeColor"
               :force-white-text="useLightChrome"
             />
-          </TransitionGroup>
+            <div v-else key="empty" class="empty-state">
+              <Music :size="120" class="empty-icon" />
+              <h2 class="empty-title">
+                {{ $t("providers.party.nothing_playing") }}
+              </h2>
+              <p class="empty-message">
+                {{ $t("providers.party.get_started") }}
+              </p>
+            </div>
+          </Transition>
+        </div>
+
+        <div class="up-next-column">
+          <template v-if="!externalMedia && upNextItems.length">
+            <h2 class="up-next-title">{{ $t("up_next") }}</h2>
+            <TransitionGroup name="track-slide" tag="div" class="up-next-list">
+              <PartyTrackCard
+                v-for="item in upNextItems"
+                :key="item.queue_item_id"
+                :queue-item="item"
+                position="up-next"
+                :request-badge-color="requestBadgeColor"
+                :boost-badge-color="boostBadgeColor"
+                :force-white-text="useLightChrome"
+              />
+            </TransitionGroup>
+          </template>
+          <div
+            v-show="qrAvailable"
+            class="qr-tile"
+            :style="swapped ? { alignSelf: 'flex-start' } : undefined"
+          >
+            <PartyQR
+              :qr-dark="qrDarkColor"
+              :shareable="qrShareable"
+              :text-position="swapped ? 'after' : 'before'"
+              @available="qrAvailable = $event"
+            />
+          </div>
         </div>
       </template>
     </div>
@@ -288,7 +275,7 @@
       :style="{
         color: chromeTextColor,
         bottom: 'var(--party-player-bottom)',
-        right: 'var(--party-player-right)',
+        [swapped ? 'left' : 'right']: 'var(--party-player-right)',
       }"
     >
       <span>{{ $t("providers.party.powered_by") }}</span>
@@ -356,6 +343,7 @@ import {
   paletteFromServer,
 } from "@/helpers/utils";
 import api from "@/plugins/api";
+import { authManager } from "@/plugins/auth";
 import {
   EventMessage,
   EventType,
@@ -405,7 +393,7 @@ const refreshPartyPlayer = async () => {
 };
 
 const qrAvailable = ref(true); // Optimistic default; PartyQR emits false if guest access disabled
-const displayLyrics = computed(() => karaokeMode.value); // Lyrics shown whenever karaoke mode is on
+const qrShareable = !authManager.isDashboardViewer();
 const karaokeConfigured = ref(false);
 const karaokeMode = computed(
   () => karaokeConfigured.value && !externalMedia.value,
@@ -520,7 +508,7 @@ onBeforeUnmount(() => {
   if (enteredFullscreen) goFullscreen(false);
 });
 
-// Compact mode: hide previous tracks on small screens to reclaim space
+// Compact mode: karaoke drops the next track on small screens to reclaim space
 const compactQuery = window.matchMedia("(max-width: 768px)");
 const isCompact = ref(compactQuery.matches);
 const handleCompactChange = (e: MediaQueryListEvent) => {
@@ -630,58 +618,28 @@ const colorPalette = computed<ImageColorPalette>(() =>
   paletteFromServer(store.activePlayer?.current_media?.palette),
 );
 
-// Single list of visible items for the unified TransitionGroup
-const visibleItems = computed(() => {
-  if (!store.activePlayerQueue) return [];
+const UP_NEXT_COUNT = 6;
+
+const queueItemAt = (delta: number) => {
+  if (!store.activePlayerQueue) return undefined;
   const currentIndex = store.activePlayerQueue.current_index || 0;
-  const offset = lastFetchedOffset.value;
-
-  // Karaoke mode: current + next only; compact: current + 2 next; normal: 2 prev + current + 2 next
-  const isKaraokeCompact = karaokeMode.value && isCompact.value;
-  const isKaraoke = karaokeMode.value && !isCompact.value;
-  const startDelta = isCompact.value || karaokeMode.value ? 0 : -2;
-  const count = isKaraokeCompact ? 1 : isKaraoke ? 2 : isCompact.value ? 3 : 5;
-  const items: QueueItem[] = [];
-
-  for (let i = 0; i < count; i++) {
-    const queuePosition = currentIndex + startDelta + i;
-    const relativeIdx = queuePosition - offset;
-
-    if (relativeIdx >= 0 && relativeIdx < queueItems.value.length) {
-      const item = queueItems.value[relativeIdx];
-      if (item) {
-        items.push(item);
-      }
-    }
-  }
-
-  return items;
-});
-
-// Helper to compute position for each item
-const getPosition = (item: QueueItem) => {
-  if (!store.activePlayerQueue) return "current";
-  const currentIndex = store.activePlayerQueue.current_index || 0;
-  const offset = lastFetchedOffset.value;
-
-  // Find the queue position of this item
-  const relativeIdx = queueItems.value.findIndex(
-    (q) => q?.queue_item_id === item.queue_item_id,
-  );
-
-  if (relativeIdx === -1) return "current";
-
-  const queuePosition = offset + relativeIdx;
-  const delta = queuePosition - currentIndex;
-
-  if (delta === -2) return "previous-2";
-  if (delta === -1) return "previous-1";
-  if (delta === 0) return "current";
-  if (delta === 1) return "next-1";
-  if (delta === 2) return "next-2";
-
-  return "current";
+  return queueItems.value[currentIndex + delta - lastFetchedOffset.value];
 };
+
+const upNextItems = computed(() =>
+  Array.from({ length: UP_NEXT_COUNT }, (_, i) => queueItemAt(i + 1)).filter(
+    (item): item is QueueItem => !!item,
+  ),
+);
+
+const karaokeItems = computed(() =>
+  [queueItemAt(0), isCompact.value ? undefined : queueItemAt(1)].filter(
+    (item): item is QueueItem => !!item,
+  ),
+);
+
+const getPosition = (item: QueueItem) =>
+  item === queueItemAt(1) ? "next-1" : "current";
 
 // Queue data fetching with identity preservation
 const fetchQueueItems = async (force = false) => {
@@ -691,17 +649,16 @@ const fetchQueueItems = async (force = false) => {
     return;
   }
 
-  const currentIndex = store.activePlayerQueue.current_index || 0;
-  const offset = Math.max(0, currentIndex - 2);
-  // Fetch 6 items: 2 previous + current + 2 next + 1 buffer for smooth transitions
-  const limit = 6;
+  const offset = store.activePlayerQueue.current_index || 0;
+  // Current + up next + 1 buffer, so the next track change needs no refetch
+  const limit = UP_NEXT_COUNT + 2;
 
   // Only fetch if we've moved outside our current buffer (unless forced)
   // Check if current position is still within our fetched range
   const isWithinBuffer =
     queueItems.value.length > 0 &&
-    currentIndex >= lastFetchedOffset.value &&
-    currentIndex < lastFetchedOffset.value + queueItems.value.length - 2;
+    offset >= lastFetchedOffset.value &&
+    offset < lastFetchedOffset.value + queueItems.value.length - UP_NEXT_COUNT;
 
   if (!force && isWithinBuffer) {
     return;
@@ -1043,69 +1000,55 @@ watch(
   width: 100%;
   height: 100%;
   display: flex;
-  padding: 2vw;
-  gap: 2vw;
+  padding: max(2vw, 3.5rem) 3vw
+    calc(max(2vw, 2rem) + var(--party-player-bottom, 0px));
+  gap: 4vw;
   overflow: hidden;
   box-sizing: border-box;
 }
 
-.qr-section {
-  flex: 0 0 42vw;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  height: 60vh;
-}
-
-.qr-wrapper {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.qr-section--with-lyrics {
-  flex-direction: column;
-  height: 100%;
-  align-self: stretch;
-}
-
-.qr-section--with-lyrics .qr-wrapper {
-  flex: 0 0 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  max-height: 50%;
-}
-
-.lyrics-section {
-  flex: 0 0 50%;
-  overflow: hidden;
-  max-height: 50%;
-}
-
-.lyrics-section--full {
-  flex: 1 1 100%;
-  max-height: 100%;
-}
-
-.qr-section--lyrics-only {
-  flex: 1 1 100%;
-}
-
-.lyrics-section :deep(.synced-content) {
-  padding: 15vh 0;
-}
-
-.track-stack {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
+.now-playing-column {
+  --party-hero-art-size: min(50vh, 40vw);
+  flex: 1 1 0;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.up-next-column {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5vh;
+}
+
+.up-next-title {
+  margin: 0;
+  font-size: clamp(1rem, 2.4vh, 2rem);
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.up-next-list {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  gap: 0.8vh;
+  overflow: hidden;
+}
+
+.qr-tile {
+  --party-qr-size: clamp(9rem, 24vh, 18rem);
+  --party-qr-text-size: clamp(1rem, 2.4vh, 1.9rem);
+  flex: none;
+  align-self: flex-end;
+  margin-top: auto;
 }
 
 .track-list {
@@ -1165,6 +1108,8 @@ watch(
 
 /* ==================== Karaoke Mode Layout ==================== */
 .party-content--karaoke {
+  padding: 2vw;
+  gap: 2vw;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -1172,6 +1117,7 @@ watch(
 }
 
 .karaoke-qr {
+  --party-qr-size: clamp(8rem, 19vh, 16rem);
   position: absolute;
   top: 5vw;
   left: 2vw;
@@ -1236,6 +1182,16 @@ watch(
 }
 
 /* Transition animations */
+.hero-fade-enter-active,
+.hero-fade-leave-active {
+  transition: opacity 0.4s ease;
+}
+
+.hero-fade-enter-from,
+.hero-fade-leave-to {
+  opacity: 0;
+}
+
 .track-slide-move {
   transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -1247,7 +1203,7 @@ watch(
 
 .track-slide-leave-active {
   position: absolute;
-  width: 95%;
+  width: 100%;
 }
 
 .track-slide-enter-from,
@@ -1299,65 +1255,31 @@ watch(
   /* General layout */
   .party-content {
     flex-direction: column;
+    padding-inline: 1rem;
+    gap: 2vh;
+  }
+
+  .party-content--karaoke {
     justify-content: center;
     padding: 1rem;
     gap: 1rem;
   }
 
-  .qr-section {
-    flex: 0 1 auto;
-    height: auto;
-    align-self: auto;
-    overflow: hidden;
+  .now-playing-column {
+    --party-hero-art-size: min(32vh, 60vw);
+    flex: none;
   }
 
-  .qr-section--with-lyrics {
-    flex-direction: row;
-    flex: 1 1 0;
-    min-height: 0;
-    gap: 1rem;
-  }
-
-  .qr-section--with-lyrics .qr-wrapper {
-    flex: 1 1 50%;
+  .up-next-column {
     min-height: 0;
   }
 
-  .qr-section--with-lyrics .lyrics-section {
-    flex: 1 1 50%;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .track-stack {
-    flex: 0 0 auto;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .track-list {
-    height: 100%;
+  .qr-tile {
+    --party-qr-size: clamp(6rem, 14vh, 10rem);
   }
 
   .empty-state {
     height: 100%;
-  }
-
-  .qr-box {
-    width: 12vh;
-    height: 12vh;
-  }
-
-  .qr-icon {
-    font-size: 40px !important;
-  }
-
-  .qr-text {
-    font-size: 0.875rem;
-  }
-
-  .qr-subtext {
-    font-size: 0.75rem;
   }
 
   .empty-icon {
@@ -1392,34 +1314,10 @@ watch(
     max-width: 100%;
   }
 
-  .party-content {
+  .party-content--karaoke {
     justify-content: stretch;
     padding: 0.5rem;
     gap: 0.25rem;
-  }
-
-  .qr-section {
-    flex: 1 1 0;
-    max-height: none;
-  }
-
-  .qr-section--with-lyrics {
-    flex-direction: column;
-    height: auto;
-    align-self: auto;
-  }
-
-  .qr-section--with-lyrics .qr-wrapper {
-    flex: 1 1 auto;
-    max-height: none;
-  }
-
-  .lyrics-section {
-    display: none;
-  }
-
-  .track-stack {
-    flex: 0 1 auto;
   }
 
   .empty-icon {
