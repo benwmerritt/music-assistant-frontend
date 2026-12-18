@@ -4,7 +4,11 @@
     :class="[
       'track-card',
       `position-${position}`,
-      { 'guest-request': isGuestRequest, 'white-text': forceWhiteText },
+      {
+        'track-card--hero': hero,
+        'guest-request': isGuestRequest,
+        'white-text': forceWhiteText,
+      },
     ]"
     :style="isGuestRequest ? guestRequestStyle : {}"
   >
@@ -15,7 +19,7 @@
         class="size-full object-contain"
         alt=""
       />
-      <MediaItemThumb v-else :item="queueItem" />
+      <MediaItemThumb v-else :item="queueItem" :thumbnail="!hero" />
       <div
         v-if="position === 'current' && isPlaying"
         class="now-playing-overlay"
@@ -29,15 +33,23 @@
           {{ trackName }}
         </MarqueeText>
       </div>
-      <div v-if="artistName" class="track-artist">
+      <div v-if="subtitle" class="track-artist">
         <MarqueeText :disabled="position !== 'current'">
-          {{ artistName }}
+          {{ subtitle }}
         </MarqueeText>
       </div>
+      <div v-if="hero && albumName" class="track-album">
+        <MarqueeText>{{ albumName }}</MarqueeText>
+      </div>
     </div>
+    <PartyTimeline
+      v-if="hero && showProgressBar"
+      class="track-timeline"
+      :color="forceWhiteText ? '#FFFFFF' : '#000000'"
+    />
     <!-- Progress bar for current playing track -->
     <div
-      v-if="
+      v-else-if="
         position === 'current' &&
         isPlaying &&
         progressPercentage > 0 &&
@@ -63,6 +75,7 @@
 import MarqueeText from "@/components/MarqueeText.vue";
 import MediaItemThumb from "@/components/MediaItemThumb.vue";
 import NowPlayingBadge from "@/components/NowPlayingBadge.vue";
+import PartyTimeline from "@/components/party/PartyTimeline.vue";
 import { usePartyConfig } from "@/composables/usePartyConfig";
 import { resolveActiveElapsedTime } from "@/helpers/activeElapsedTime";
 import { getMediaImageUrl } from "@/helpers/utils";
@@ -77,7 +90,8 @@ const { config: partyConfig } = usePartyConfig();
 export interface Props {
   queueItem?: QueueItem;
   playerMedia?: PlayerMedia;
-  position: "previous-2" | "previous-1" | "current" | "next-1" | "next-2";
+  position: "current" | "next-1" | "up-next";
+  hero?: boolean;
   isPlaying?: boolean;
   requestBadgeColor?: string;
   boostBadgeColor?: string;
@@ -88,6 +102,7 @@ const props = withDefaults(defineProps<Props>(), {
   queueItem: undefined,
   playerMedia: undefined,
   isPlaying: false,
+  hero: false,
   requestBadgeColor: "#2196F3", // Default: Blue
   boostBadgeColor: "#FF5722", // Default: Orange
   forceWhiteText: false,
@@ -99,7 +114,7 @@ let rafId: number | null = null;
 let fallbackTimer: ReturnType<typeof setInterval> | null = null;
 
 const startTick = () => {
-  if (!showProgressBar.value) return;
+  if (!showProgressBar.value || props.hero) return;
 
   if (rafId === null) {
     const tick = () => {
@@ -198,45 +213,38 @@ const trackName = computed(() => {
   return props.queueItem.name;
 });
 
-// Computed subtitle - shows "Artist - Album" or just artist for streams
-const artistName = computed(() => {
-  if (props.playerMedia) {
-    return [props.playerMedia.artist, props.playerMedia.album]
-      .filter(Boolean)
-      .join(" • ");
-  }
+const artistLine = computed(() => {
+  if (props.playerMedia) return props.playerMedia.artist ?? "";
   if (!props.queueItem) return "";
 
   // For radio streams, just show the artist
   const streamArtist = props.queueItem.streamdetails?.stream_metadata?.artist;
   if (streamArtist) return streamArtist;
 
-  // Build "Artist - Album" format for regular tracks
-  const parts: string[] = [];
-
-  // Get artist name(s)
-  if (
-    props.queueItem.media_item &&
-    "artists" in props.queueItem.media_item &&
-    props.queueItem.media_item.artists.length
-  ) {
-    const artistStr = props.queueItem.media_item.artists
-      .map((a: { name: string }) => a.name)
-      .join(", ");
-    parts.push(artistStr);
+  const mediaItem = props.queueItem.media_item;
+  if (mediaItem && "artists" in mediaItem) {
+    return mediaItem.artists.map((a: { name: string }) => a.name).join(", ");
   }
-
-  // Get album name
-  if (
-    props.queueItem.media_item &&
-    "album" in props.queueItem.media_item &&
-    props.queueItem.media_item.album?.name
-  ) {
-    parts.push(props.queueItem.media_item.album.name);
-  }
-
-  return parts.join(" • ");
+  return "";
 });
+
+const albumName = computed(() => {
+  if (props.playerMedia) return props.playerMedia.album ?? "";
+  if (
+    !props.queueItem ||
+    props.queueItem.streamdetails?.stream_metadata?.artist
+  )
+    return "";
+  const mediaItem = props.queueItem.media_item;
+  if (mediaItem && "album" in mediaItem) return mediaItem.album?.name ?? "";
+  return "";
+});
+
+const subtitle = computed(() =>
+  props.hero
+    ? artistLine.value
+    : [artistLine.value, albumName.value].filter(Boolean).join(" • "),
+);
 
 // Size class used by both artwork and info sections
 const sizeClass = computed(() => {
@@ -303,20 +311,6 @@ watch(
     box-shadow 0.8s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.track-card.position-previous-2 {
-  --scale: 0.85;
-  --opacity: 0.5;
-  --z-index: 1;
-  margin-bottom: -4vh;
-}
-
-.track-card.position-previous-1 {
-  --scale: 0.9;
-  --opacity: 0.7;
-  --z-index: 2;
-  margin-bottom: -3vh;
-}
-
 .track-card.position-current {
   --scale: 1;
   --opacity: 1;
@@ -332,11 +326,83 @@ watch(
   margin-top: -3vh;
 }
 
-.track-card.position-next-2 {
-  --scale: 0.85;
-  --opacity: 0.5;
-  --z-index: 1;
-  margin-top: -4vh;
+.track-card.position-up-next,
+.track-card.track-card--hero {
+  width: 100%;
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.track-card.position-up-next {
+  gap: 1.6vh;
+  padding: 0.8vh;
+}
+
+.track-card.position-up-next .track-artwork {
+  width: 8vh;
+  height: 8vh;
+}
+
+.track-card.position-up-next .track-info {
+  transform: none;
+}
+
+.track-card.position-up-next .track-name {
+  margin-bottom: 0.15em;
+  font-size: clamp(1rem, 2.7vh, 2.4rem);
+}
+
+.track-card.position-up-next .track-artist {
+  font-size: clamp(0.85rem, 2.1vh, 1.8rem);
+  opacity: 0.75;
+}
+
+.track-card.track-card--hero {
+  flex-direction: column;
+  gap: 2.5vh;
+  padding: 0;
+  overflow: visible;
+  text-align: center;
+}
+
+.track-card--hero .track-artwork.size-large {
+  width: var(--party-hero-art-size, 44vh);
+  height: var(--party-hero-art-size, 44vh);
+  border-radius: 1.2vh;
+  box-shadow: 0 1vh 4vh rgba(0, 0, 0, 0.35);
+}
+
+.track-card--hero .track-info {
+  flex: none;
+  width: 100%;
+}
+
+.track-card--hero .track-name {
+  margin-bottom: 0.2em;
+  font-size: clamp(1.75rem, 5vh, 4.5rem);
+  line-height: 1.2;
+}
+
+.track-card--hero .track-artist {
+  font-size: clamp(1.25rem, 3.4vh, 3rem);
+}
+
+.track-card--hero .track-album {
+  margin-top: 0.3em;
+  font-size: clamp(1.1rem, 2.7vh, 2.4rem);
+  opacity: 0.65;
+}
+
+.track-card--hero .track-timeline {
+  order: 1;
+  width: var(--party-hero-art-size, 44vh);
+  max-width: 100%;
+}
+
+.track-card--hero .guest-badge {
+  margin-left: 0;
+  font-size: clamp(0.8rem, 1.8vh, 1.5rem);
 }
 
 /* Guest request highlighting - color set via inline style from config */
@@ -351,6 +417,12 @@ watch(
   box-shadow:
     0 0.8vh 3.2vh rgba(0, 0, 0, 0.3),
     0 0 2vh var(--guest-shadow);
+}
+
+.track-card.track-card--hero.guest-request {
+  background: none;
+  border: 0;
+  box-shadow: none;
 }
 
 .guest-badge {
