@@ -29,6 +29,7 @@
     v-if="selectedPlayerMediaControlsEnabled"
     :key="webPlayer.tabMode"
   />
+  <DashboardKeepAwake v-if="showMainApp && dashboardKeepAwake" />
   <SendspinPlayer
     v-if="
       [
@@ -41,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import DashboardKeepAwake from "@/components/DashboardKeepAwake.vue";
 import HomeAssistantMenuButton from "@/components/HomeAssistantMenuButton.vue";
 import { Toaster } from "@/components/ui/sonner";
 import { initGlobalShortcutsSync } from "@/composables/useShortcuts";
@@ -126,6 +128,11 @@ watch(
     }
   },
   { immediate: true },
+);
+
+const KEEP_AWAKE_ROUTES = new Set(["/party", "/now-playing"]);
+const dashboardKeepAwake = computed(
+  () => authManager.isDashboardViewer() && KEEP_AWAKE_ROUTES.has(route.path),
 );
 
 const isConnected = ref(false);
