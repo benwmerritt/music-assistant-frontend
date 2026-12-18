@@ -40,8 +40,8 @@ export default defineConfig({
         short_name: "Music Assistant",
         description:
           "Music Assistant is a free, opensource Media library manager that connects to your streaming services and a wide range of connected speakers.",
-        theme_color: "#181818",
-        background_color: "#181818",
+        theme_color: "#12141d",
+        background_color: "#12141d",
         icons: [
           {
             src: "pwa-192x192.png",

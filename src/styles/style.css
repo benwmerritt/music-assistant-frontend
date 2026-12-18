@@ -85,38 +85,39 @@
 
 .dark {
   color-scheme: dark;
-  /* Dark theme - matching Vuetify dark */
-  --background: #181818;
-  --foreground: #ffffff;
-  --card: #232323;
-  --card-foreground: #ffffff;
-  --popover: #232323;
-  --popover-foreground: #ffffff;
-  --primary: #03a9f4;
-  --primary-foreground: #ffffff;
-  --secondary: #2d2d2d;
-  --secondary-foreground: #ffffff;
-  --muted: #2d2d2d;
-  --muted-foreground: #a0a0a0;
-  --accent: #2d2d2d;
-  --accent-foreground: #ffffff;
-  --destructive: #ef4444;
-  --border: #3d3d3d;
-  --input: #3d3d3d;
-  --ring: #03a9f4;
-  --chart-1: #03a9f4;
-  --chart-2: #4caf50;
-  --chart-3: #ff9800;
-  --chart-4: #9c27b0;
-  --chart-5: #f44336;
-  --sidebar: #232323;
-  --sidebar-foreground: #ffffff;
-  --sidebar-primary: #03a9f4;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(255, 255, 255, 0.12);
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgba(255, 255, 255, 0.2);
-  --sidebar-ring: #03a9f4;
+  /* Dark theme - the Liquid Glass Ben Home Assistant theme, matching Vuetify
+     dark. Translucent surfaces are composited over the page background. */
+  --background: #12141d;
+  --foreground: #f5f7fa;
+  --card: #141825;
+  --card-foreground: #f5f7fa;
+  --popover: #0f1320;
+  --popover-foreground: #f5f7fa;
+  --primary: #7ab8ff;
+  --primary-foreground: #0a0d18;
+  --secondary: #202330;
+  --secondary-foreground: #f5f7fa;
+  --muted: #202330;
+  --muted-foreground: rgba(245, 247, 250, 0.65);
+  --accent: #272a36;
+  --accent-foreground: #f5f7fa;
+  --destructive: #ff5a6e;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.2);
+  --ring: #7ab8ff;
+  --chart-1: #7ab8ff;
+  --chart-2: #4ad295;
+  --chart-3: #ffb454;
+  --chart-4: #9d82e6;
+  --chart-5: #ff5a6e;
+  --sidebar: #0a0d18;
+  --sidebar-foreground: rgba(245, 247, 250, 0.85);
+  --sidebar-primary: #7ab8ff;
+  --sidebar-primary-foreground: #0a0d18;
+  --sidebar-accent: rgba(122, 184, 255, 0.12);
+  --sidebar-accent-foreground: #7ab8ff;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-ring: #7ab8ff;
 }
 
 .player-control-button {
