@@ -141,7 +141,12 @@
   font-family: "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
 }
 
-.dark [data-slot="card"],
+/* utilities are imported important, so only cards still on Card's default
+   rounded-xl take the theme radius; a caller's own radius stays */
+.dark [data-slot="card"].rounded-xl {
+  border-radius: 22px !important;
+}
+
 .dark .v-card {
   border-radius: 22px;
 }
