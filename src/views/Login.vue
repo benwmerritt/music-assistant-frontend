@@ -2199,16 +2199,17 @@ onMounted(() => {
 /* Dark mode */
 @media (prefers-color-scheme: dark) {
   .login-background {
-    --fg: #ffffff;
-    --background: #181818;
-    --panel: #232323;
-    --text-secondary: rgba(255, 255, 255, 0.7);
-    --text-tertiary: rgba(255, 255, 255, 0.4);
-    --border: rgba(255, 255, 255, 0.08);
+    --fg: #f5f7fa;
+    --background: #12141d;
+    --panel: #141825;
+    --primary: #7ab8ff;
+    --text-secondary: rgba(245, 247, 250, 0.65);
+    --text-tertiary: rgba(245, 247, 250, 0.35);
+    --border: rgba(255, 255, 255, 0.1);
     --input-bg: rgba(255, 255, 255, 0.05);
-    --input-focus-bg: rgba(3, 169, 244, 0.08);
-    --error-text: #ff6b6b;
-    --success: #66bb6a;
+    --input-focus-bg: rgba(122, 184, 255, 0.08);
+    --error-text: #ff5a6e;
+    --success: #4ad295;
   }
 }
 
@@ -2405,8 +2406,8 @@ onMounted(() => {
 
 @media (prefers-color-scheme: dark) {
   .qr-scanner-card {
-    background: #232323 !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    background: #141825 !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
   }
 
   .qr-scanner-card :deep(.v-card-title) {
