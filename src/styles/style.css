@@ -120,6 +120,32 @@
   --sidebar-ring: #7ab8ff;
 }
 
+/* Vuetify's typography classes name Roboto themselves rather than inherit */
+.dark,
+.dark
+  :is(
+    .text-h1,
+    .text-h2,
+    .text-h3,
+    .text-h4,
+    .text-h5,
+    .text-h6,
+    .text-subtitle-1,
+    .text-subtitle-2,
+    .text-body-1,
+    .text-body-2,
+    .text-button,
+    .text-caption,
+    .text-overline
+  ) {
+  font-family: "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
+}
+
+.dark [data-slot="card"],
+.dark .v-card {
+  border-radius: 22px;
+}
+
 .player-control-button {
   color: var(--muted-foreground) !important;
 }
